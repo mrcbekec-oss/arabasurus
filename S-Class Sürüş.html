@@ -1,0 +1,175 @@
+<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>S-Class Sürüş</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--fg:#fff;--bg:rgba(0,0,0,.45)}
+html,body{margin:0;height:100%;overflow:hidden;background:#9db7d1;font-family:system-ui,sans-serif;color:var(--fg)}
+canvas{display:block}
+#hud{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--bg);padding:10px 16px;border-radius:12px}
+#spd{font-size:40px;font-weight:700;line-height:1}#hud small{opacity:.8}
+#help{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:16px;background:var(--bg);padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.5}
+#tc{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:none;gap:8px}
+#tc button{width:64px;height:64px;border-radius:50%;border:0;background:var(--bg);color:#fff;font-size:22px;touch-action:none}
+#garage{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));text-align:center;background:var(--bg);padding:14px 22px;border-radius:16px;z-index:5;backdrop-filter:blur(6px)}
+#garage h2{margin:0 0 4px;font-size:20px}#garage button{font-size:18px;padding:10px 18px;margin:8px 4px;border:0;border-radius:10px;background:#fff;color:#111;cursor:pointer}#garage #gs{background:#e8b923;font-weight:700}
+@media(pointer:coarse){#tc{display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:290px}#tc button{width:52px!important;height:52px!important}#help{display:none}}
+</style></head><body>
+<div id="help"><b>W/↑</b> gaz · <b>S/↓</b> fren/geri · <b>A D/←→</b> direksiyon<br><b>Boşluk</b> el freni · <b>C</b> kamera · <b>R</b> sıfırla<br><b>L</b> far · <b>Q/E</b> sinyal · <b>H</b> dörtlü</div>
+<div id="garage"><small>GARAJ</small><h2 id="gname"></h2><div><button id="gp">◀</button><button id="gs">SÜR</button><button id="gn">▶</button></div><small>← → seç · Enter başla · oyunda G: garaj</small></div>
+<div id="hud"><div id="spd">0</div><small>km/h</small></div>
+<div id="tc"><button id="bGa">🏠</button><button id="bLt">💡</button><button id="bSL">⇦</button><button id="bSR">⇨</button><button id="bHz">⚠</button><button id="bL">◀</button><button id="bR">▶</button><button id="bB">■</button><button id="bG">▲</button></div>
+<script>window.onerror=(m,s,l)=>{const d=document.createElement('div');d.style.cssText='position:fixed;top:60px;left:16px;right:16px;background:#900;color:#fff;padding:8px;z-index:99;font-size:12px';d.textContent='Hata: '+m+' (satır '+l+')';document.body.appendChild(d)}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,R=new T.WebGLRenderer({antialias:true});R.setSize(innerWidth,innerHeight);R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.shadowMap.enabled=true;R.toneMapping=T.ACESFilmicToneMapping;R.outputEncoding=T.sRGBEncoding;document.body.appendChild(R.domElement);
+const S=new T.Scene();S.background=new T.Color(0x9db7d1);S.fog=new T.Fog(0x9db7d1,80,420);
+const C=new T.PerspectiveCamera(60,innerWidth/innerHeight,.1,800);
+S.add(new T.HemisphereLight(0xdfeaff,0x556655,.8));
+const sun=new T.DirectionalLight(0xfff2dd,1.4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:120});S.add(sun,sun.target);
+// env map for reflections
+const cv=document.createElement('canvas');cv.width=256;cv.height=128;const g=cv.getContext('2d'),gr=g.createLinearGradient(0,0,0,128);
+gr.addColorStop(0,'#6f9bd1');gr.addColorStop(.5,'#eaf2ff');gr.addColorStop(.55,'#556655');gr.addColorStop(1,'#222');g.fillStyle=gr;g.fillRect(0,0,256,128);
+g.fillStyle='#fff';g.fillRect(40,20,40,14);g.fillRect(150,26,60,10);
+const et=new T.CanvasTexture(cv);et.mapping=T.EquirectangularReflectionMapping;S.environment=et;
+// world
+const gm=new T.Mesh(new T.PlaneGeometry(1200,1200),new T.MeshStandardMaterial({color:0x4d6b45,roughness:1}));gm.rotation.x=-Math.PI/2;gm.receiveShadow=true;S.add(gm);
+const road=new T.Mesh(new T.RingGeometry(70,100,96),new T.MeshStandardMaterial({color:0x2b2d31,roughness:.9}));road.rotation.x=-Math.PI/2;road.position.y=.02;road.receiveShadow=true;S.add(road);
+const dm=new T.MeshBasicMaterial({color:0xeeeeee});
+for(let i=0;i<72;i++){const a=i/72*6.283,d=new T.Mesh(new T.PlaneGeometry(1,4),dm);d.rotation.x=-Math.PI/2;d.rotation.z=-a;d.position.set(Math.cos(a)*85,.03,-Math.sin(a)*85);d.rotation.set(-Math.PI/2,0,a+Math.PI/2);S.add(d)}
+const tm=new T.MeshStandardMaterial({color:0x2f5a2a}),km=new T.MeshStandardMaterial({color:0x5a3b22});
+for(let i=0;i<140;i++){const a=Math.random()*6.283,r=Math.random()<.5?40+Math.random()*25:108+Math.random()*150,x=Math.cos(a)*r,z=Math.sin(a)*r;
+if(Math.random()<.2){const h=8+Math.random()*30,b=new T.Mesh(new T.BoxGeometry(10,h,10),new T.MeshStandardMaterial({color:0x8a9099,roughness:.6}));b.position.set(x,h/2,z);b.castShadow=true;S.add(b);continue}
+const t=new T.Mesh(new T.CylinderGeometry(.3,.4,2.5),km);t.position.set(x,1.25,z);const l=new T.Mesh(new T.ConeGeometry(2.2,6,8),tm);l.position.set(x,5,z);l.castShadow=true;S.add(t,l)}
+S.traverse(o=>{if(o.material)o.material.envMapIntensity=.1});
+// car
+const car=new T.Group(),paint=new T.MeshPhysicalMaterial({color:0xe3e5e8,metalness:.85,roughness:.22,clearcoat:1,clearcoatRoughness:.05});
+const glass=new T.MeshPhysicalMaterial({color:0x151a20,metalness:.2,roughness:.05,transparent:true,opacity:.7});
+const chrome=new T.MeshStandardMaterial({color:0xdddddd,metalness:1,roughness:.15}),black=new T.MeshStandardMaterial({color:0x0a0a0a,roughness:.6});
+const cog=new T.MeshStandardMaterial({color:0x9a4a26,roughness:.7});
+function ext(pts,w,m,bv){const s=new T.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));
+const e=new T.ExtrudeGeometry(s,{depth:w,bevelEnabled:true,bevelSize:bv,bevelThickness:bv,bevelSegments:4});e.translate(0,0,-w/2);const o=new T.Mesh(e,m);o.castShadow=true;return o}
+car.add(ext([[-2.6,.4],[2.6,.4],[2.66,.75],[2.35,.98],[1.2,1.08],[.95,1.12],[-1.9,1.12],[-2.55,1.0],[-2.66,.75]],1.78,paint,.1));
+car.add(ext([[1.0,1.1],[.3,1.5],[-1.2,1.52],[-2.0,1.12]],1.6,glass,.04));
+const roof=new T.Mesh(new T.BoxGeometry(2.0,.06,1.5),paint);roof.position.set(-.45,1.57,0);car.add(roof);
+for(let s of[-1,1]){const p=new T.Mesh(new T.BoxGeometry(.08,.5,.08),paint);p.position.set(-.1,1.3,s*.78);p.rotation.z=-.25;car.add(p)}
+for(const[x,z]of[[.3,.38],[.3,-.38],[-1.2,.38],[-1.2,-.38]]){const a=new T.Mesh(new T.BoxGeometry(.5,.12,.5),cog);a.position.set(x,.95,z);const b=new T.Mesh(new T.BoxGeometry(.1,.6,.5),cog);b.position.set(x-.25,1.2,z);car.add(a,b)}
+const gril=new T.Mesh(new T.BoxGeometry(.06,.34,1.0),black);gril.position.set(2.72,.68,0);car.add(gril);
+for(let i=-3;i<=3;i++){const b=new T.Mesh(new T.BoxGeometry(.05,.34,.02),chrome);b.position.set(2.76,.68,i*.15);car.add(b)}
+const bar=new T.Mesh(new T.BoxGeometry(.05,.03,1.0),chrome);bar.position.set(2.76,.78,0);car.add(bar);
+const hl=new T.MeshStandardMaterial({color:0xffffff,emissive:0xcfe6ff,emissiveIntensity:2}),tl=new T.MeshStandardMaterial({color:0x330000,emissive:0xff1111,emissiveIntensity:2});
+for(let s of[-1,1]){const h=new T.Mesh(new T.BoxGeometry(.5,.07,.28),hl);h.position.set(2.5,.88,s*.68);h.rotation.z=-.5;h.rotation.y=-s*.3;car.add(h);
+const e=new T.Mesh(new T.CylinderGeometry(.06,.06,.2,12),chrome);e.rotation.z=Math.PI/2;e.position.set(-2.7,.42,s*.55);car.add(e);
+const m=new T.Mesh(new T.BoxGeometry(.2,.1,.12),paint);m.position.set(.95,1.05,s*1.0);car.add(m)}
+const tail=new T.Mesh(new T.BoxGeometry(.05,.07,1.55),tl);tail.position.set(-2.72,.98,0);car.add(tail);
+const spl=new T.Mesh(new T.BoxGeometry(.3,.12,1.7),black);spl.position.set(2.5,.36,0);car.add(spl);
+const headL=new T.SpotLight(0xfff4e0,2,80,.5,.5);headL.position.set(2.5,.9,0);headL.target.position.set(20,0,0);car.add(headL,headL.target);
+let wheels=[],tireM=new T.MeshStandardMaterial({color:0x111111,roughness:.9}),rimM=new T.MeshStandardMaterial({color:0xa8abb0,metalness:1,roughness:.25});
+for(const[x,z]of[[1.65,.92],[1.65,-.92],[-1.6,.92],[-1.6,-.92]]){
+const piv=new T.Group(),spin=new T.Group();piv.position.set(x,.38,z);
+const tire=new T.Mesh(new T.CylinderGeometry(.38,.38,.28,32),tireM);tire.rotation.x=Math.PI/2;tire.castShadow=true;
+const rim=new T.Mesh(new T.CylinderGeometry(.27,.27,.3,32),rimM);rim.rotation.x=Math.PI/2;spin.add(tire,rim);
+for(let i=0;i<14;i++){const sp=new T.Mesh(new T.BoxGeometry(.03,.26,.04),new T.MeshStandardMaterial({color:0x2a2c30,metalness:.8,roughness:.4}));
+sp.position.z=z>0?.16:-.16;sp.rotation.z=i/14*6.283;sp.translateY(.13);spin.add(sp)}
+piv.add(spin);car.add(piv);wheels.push({piv,spin,front:x>0})}
+const mer=new T.Group();[...car.children].forEach(c=>mer.add(c));car.add(mer);const wM=wheels;
+const cls=new T.Group(),cp=new T.MeshStandardMaterial({color:0x8fb6dc,metalness:.25,roughness:.45}),dk=new T.MeshStandardMaterial({color:0x222426,roughness:.8}),hc=new T.MeshStandardMaterial({color:0xb4b7bb,metalness:.8,roughness:.35});
+cls.add(ext([[-2.2,.4],[2.2,.4],[2.27,.7],[2.1,.86],[1.1,.93],[-1.9,.96],[-2.2,.9]],1.65,cp,.08));
+cls.add(ext([[.95,.92],[.4,1.42],[-1.2,1.42],[-1.75,.96]],1.5,glass,.03));
+const cr=new T.Mesh(new T.BoxGeometry(1.7,.05,1.45),cp);cr.position.set(-.4,1.46,0);cls.add(cr);
+for(const x of[2.3,-2.3]){const b=new T.Mesh(new T.BoxGeometry(.3,.22,1.95),dk);b.position.set(x,.45,0);cls.add(b)}
+const cg=new T.Mesh(new T.BoxGeometry(.05,.2,1.0),dk);cg.position.set(2.37,.75,0);cls.add(cg);
+for(const z of[-.8,-.62,.62,.8]){const h=new T.Mesh(new T.CylinderGeometry(.1,.1,.06,20),hl);h.rotation.z=Math.PI/2;h.position.set(2.36,.73,z);cls.add(h)}
+for(const z of[-.72,.72]){const t=new T.Mesh(new T.BoxGeometry(.05,.14,.3),tl);t.position.set(-2.3,.78,z);cls.add(t);const m=new T.Mesh(new T.BoxGeometry(.12,.12,.2),dk);m.position.set(.8,1.0,z*1.3);cls.add(m)}
+const wC=[];
+for(const[x,z]of[[1.4,.8],[1.4,-.8],[-1.35,.8],[-1.35,-.8]]){const piv=new T.Group(),spin=new T.Group();piv.position.set(x,.33,z);
+const ti=new T.Mesh(new T.CylinderGeometry(.33,.33,.24,28),tireM);ti.rotation.x=Math.PI/2;ti.castShadow=true;
+const ri=new T.Mesh(new T.CylinderGeometry(.22,.22,.26,24),hc);ri.rotation.x=Math.PI/2;spin.add(ti,ri);
+for(let i=0;i<5;i++){const s=new T.Mesh(new T.BoxGeometry(.05,.1,.02),dk);s.position.z=z>0?.14:-.14;s.rotation.z=i/5*6.283;s.translateY(.11);spin.add(s)}
+piv.add(spin);cls.add(piv);wC.push({piv,spin,front:x>0})}
+cls.traverse(o=>{if(o.isMesh)o.castShadow=true});car.add(cls);
+const rr=new T.Group(),rp=new T.MeshPhysicalMaterial({color:0xa69d8f,metalness:.7,roughness:.28,clearcoat:1,clearcoatRoughness:.08});
+rr.add(ext([[-2.5,.5],[2.5,.5],[2.56,.9],[2.42,1.22],[1.5,1.32],[-2.4,1.36],[-2.56,1.15]],1.95,rp,.08));
+rr.add(ext([[1.25,1.3],[.85,1.86],[-2.3,1.86],[-2.45,1.3]],1.85,glass,.04));
+const rrf=new T.Mesh(new T.BoxGeometry(3.3,.05,1.75),rp);rrf.position.set(-.7,1.9,0);rr.add(rrf);
+const clad=new T.Mesh(new T.BoxGeometry(5.0,.24,2.0),dk);clad.position.set(0,.58,0);rr.add(clad);
+const rg=new T.Mesh(new T.BoxGeometry(.05,.3,1.3),black);rg.position.set(2.66,1.02,0);rr.add(rg);
+for(let i=-3;i<=3;i++){const b=new T.Mesh(new T.BoxGeometry(.04,.04,1.2),chrome);b.position.set(2.69,.92+(i+3)*.04,0);rr.add(b)}
+const ri2=new T.Mesh(new T.BoxGeometry(.05,.18,1.6),black);ri2.position.set(2.62,.7,0);rr.add(ri2);
+for(const z of[-.82,.82]){const h=new T.Mesh(new T.BoxGeometry(.05,.07,.42),hl);h.position.set(2.62,1.18,z);rr.add(h);const m=new T.Mesh(new T.BoxGeometry(.14,.14,.22),dk);m.position.set(1.0,1.45,z*1.22);rr.add(m)}
+const rbk=new T.Mesh(new T.BoxGeometry(.04,.55,1.6),dk);rbk.position.set(-2.56,1.5,0);rr.add(rbk);
+const rtl=new T.Mesh(new T.BoxGeometry(.05,.05,1.45),tl);rtl.position.set(-2.62,1.3,0);rr.add(rtl);
+const wR=[];
+for(const[x,z]of[[1.55,.95],[1.55,-.95],[-1.5,.95],[-1.5,-.95]]){const piv=new T.Group(),spin=new T.Group();piv.position.set(x,.44,z);
+const ti=new T.Mesh(new T.CylinderGeometry(.44,.44,.3,32),tireM);ti.rotation.x=Math.PI/2;
+const ri=new T.Mesh(new T.CylinderGeometry(.33,.33,.32,28),hc);ri.rotation.x=Math.PI/2;spin.add(ti,ri);
+for(let i=0;i<10;i++){const s=new T.Mesh(new T.BoxGeometry(.05,.18,.02),dk);s.position.z=z>0?.17:-.17;s.rotation.z=i/10*6.283;s.translateY(.19);spin.add(s)}
+piv.add(spin);rr.add(piv);wR.push({piv,spin,front:x>0})}
+rr.traverse(o=>{if(o.isMesh)o.castShadow=true});car.add(rr);
+const au=new T.Group(),ap=new T.MeshPhysicalMaterial({color:0x6f7a3c,metalness:.6,roughness:.3,clearcoat:1,clearcoatRoughness:.06}),spm=new T.MeshStandardMaterial({color:0x4a4d52,metalness:.8,roughness:.4});
+au.add(ext([[-2.3,.38],[2.3,.38],[2.36,.68],[2.2,.92],[1.2,1.0],[-1.9,1.08],[-2.3,1.02]],1.9,ap,.08));
+au.add(ext([[1.0,1.0],[.45,1.4],[-.9,1.42],[-1.9,1.08]],1.6,glass,.04));
+const ar=new T.Mesh(new T.BoxGeometry(1.6,.05,1.45),ap);ar.position.set(-.2,1.45,0);au.add(ar);
+const ag=new T.Mesh(new T.BoxGeometry(.06,.32,1.25),black);ag.position.set(2.42,.62,0);au.add(ag);
+for(const z of[-.8,.8]){const b=new T.Mesh(new T.BoxGeometry(.06,.26,.3),black);b.position.set(2.4,.58,z);au.add(b);const h=new T.Mesh(new T.BoxGeometry(.05,.05,.5),hl);h.position.set(2.33,.84,z*.95);au.add(h);const m=new T.Mesh(new T.BoxGeometry(.14,.12,.2),dk);m.position.set(.9,1.07,z*1.15);au.add(m);const ex=new T.Mesh(new T.CylinderGeometry(.07,.07,.2,14),chrome);ex.rotation.z=Math.PI/2;ex.position.set(-2.4,.45,z*.6);au.add(ex)}
+const al=new T.Mesh(new T.BoxGeometry(.2,.08,1.9),dk);al.position.set(2.36,.4,0);au.add(al);
+const at=new T.Mesh(new T.BoxGeometry(.05,.06,1.7),tl);at.position.set(-2.34,.96,0);au.add(at);
+const ad=new T.Mesh(new T.BoxGeometry(.2,.14,1.5),dk);ad.position.set(-2.32,.45,0);au.add(ad);
+const asp=new T.Mesh(new T.BoxGeometry(.3,.04,1.4),dk);asp.position.set(-2.1,1.12,0);au.add(asp);
+const wA=[];
+for(const[x,z]of[[1.4,.9],[1.4,-.9],[-1.4,.9],[-1.4,-.9]]){const piv=new T.Group(),spin=new T.Group();piv.position.set(x,.36,z);
+const ti=new T.Mesh(new T.CylinderGeometry(.36,.36,.28,30),tireM);ti.rotation.x=Math.PI/2;
+const ri=new T.Mesh(new T.CylinderGeometry(.27,.27,.3,26),dk);ri.rotation.x=Math.PI/2;spin.add(ti,ri);
+for(let i=0;i<10;i++){const s=new T.Mesh(new T.BoxGeometry(.04,.22,.02),spm);s.position.z=z>0?.16:-.16;s.rotation.z=i/10*6.283;s.translateY(.14);spin.add(s)}
+piv.add(spin);au.add(piv);wA.push({piv,spin,front:x>0})}
+au.traverse(o=>{if(o.isMesh)o.castShadow=true});car.add(au);
+const aL=new T.MeshStandardMaterial({color:0x7a4a00,emissive:0xff8a00,emissiveIntensity:.1}),aR=aL.clone();
+function addSig(g,fx,rx,y,zf,zr){[[fx,y,-zf,aL],[fx,y,zf,aR],[rx,y,-zr,aL],[rx,y,zr,aR]].forEach(([x,yy,z,m])=>{const b=new T.Mesh(new T.BoxGeometry(.06,.07,.22),m);b.position.set(x,yy,z);g.add(b)})}
+addSig(mer,2.72,-2.72,.58,.82,.8);addSig(cls,2.47,-2.47,.55,.85,.85);addSig(rr,2.66,-2.66,1.0,.92,.88);addSig(au,2.43,-2.43,.58,.85,.85);
+let headOn=true,sigMode=0;
+function setLights(){hl.emissiveIntensity=headOn?2:.1;headL.intensity=headOn?2:0}
+function blink(t){const on=Math.floor(t/380)%2==0;aL.emissiveIntensity=(sigMode==-1||sigMode==2)&&on?4:.1;aR.emissiveIntensity=(sigMode==1||sigMode==2)&&on?4:.1}
+function setSig(m){sigMode=sigMode==m?0:m}
+let garage=true,ga=0,sel=0,vmax=75;const gEl=document.getElementById('garage'),gName=document.getElementById('gname');
+function pick(i){i=(i+4)%4;sel=i;mer.visible=i==0;cls.visible=i==1;rr.visible=i==2;au.visible=i==3;wheels=[wM,wC,wR,wA][i];vmax=[75,48,62,82][i];gName.textContent=['Mercedes-Benz S-Serisi 4MATIC','Klasik Sedan (açık mavi)','Range Rover SUV','Audi RS Sedan (zeytin yeşili)'][i]}
+function go(){garage=false;gEl.style.display='none';st.vx=st.vz=0}
+function openG(){garage=true;gEl.style.display='block';st.vx=st.vz=0;st.vf=0;st.steer=0;Object.keys(k).forEach(c=>k[c]=0)}
+document.getElementById('gp').onclick=()=>pick(sel-1);document.getElementById('gn').onclick=()=>pick(sel+1);document.getElementById('gs').onclick=go;document.getElementById('bGa').onclick=openG;document.getElementById('bLt').onclick=()=>{headOn=!headOn;setLights()};document.getElementById('bSL').onclick=()=>setSig(-1);document.getElementById('bSR').onclick=()=>setSig(1);document.getElementById('bHz').onclick=()=>setSig(2);pick(0);
+S.add(car);
+// physics
+const st={x:90,z:0,h:Math.PI,vx:0,vz:0,steer:0,spin:0};
+const k={};addEventListener('keydown',e=>{if(garage){if(e.code=='ArrowLeft')pick(sel-1);if(e.code=='ArrowRight')pick(sel+1);if(e.code=='Enter')go();return}k[e.code]=1;if(e.code=='KeyL'){headOn=!headOn;setLights()}if(e.code=='KeyQ')setSig(-1);if(e.code=='KeyE')setSig(1);if(e.code=='KeyH')setSig(2);if(e.code=='KeyG')openG();if(e.code=='KeyC')cam=(cam+1)%3;if(e.code=='KeyR')Object.assign(st,{x:90,z:0,h:Math.PI,vx:0,vz:0});if(e.code=='Space')e.preventDefault()});
+addEventListener('keyup',e=>k[e.code]=0);
+const bind=(id,c)=>{const b=document.getElementById(id);b.ontouchstart=b.onmousedown=e=>{e.preventDefault();k[c]=1};b.ontouchend=b.onmouseup=b.onmouseleave=()=>k[c]=0};
+bind('bL','KeyA');bind('bR','KeyD');bind('bB','Space');bind('bG','KeyW');
+let cam=0,last=performance.now();const spd=document.getElementById('spd');
+function step(dt){
+const fx=Math.sin(st.h),fz=Math.cos(st.h),rx=Math.cos(st.h),rz=-Math.sin(st.h);
+let vf=st.vx*fx+st.vz*fz,vl=st.vx*rx+st.vz*rz;
+const up=k.KeyW||k.ArrowUp,dn=k.KeyS||k.ArrowDown,lf=k.KeyA||k.ArrowLeft,rt=k.KeyD||k.ArrowRight;
+if(up)vf+=(vf<0?30:16*(1-Math.abs(vf)/vmax))*dt;
+if(dn)vf-=(vf>0?32:9)*dt;
+vf-=vf*(.12+Math.abs(vf)*.004)*dt;if(!up&&!dn&&Math.abs(vf)<.3)vf=0;
+const hb=k.Space;if(hb)vf-=Math.sign(vf)*Math.min(Math.abs(vf),22*dt);
+vl*=Math.exp(-(hb?1.2:5.5)*dt);
+const target=((lf?1:0)-(rt?1:0))*(.55/(1+Math.abs(vf)*.05));st.steer+=(target-st.steer)*Math.min(1,7*dt);
+st.h+=st.steer*vf/2.9*dt;
+const nfx=Math.sin(st.h),nfz=Math.cos(st.h),nrx=Math.cos(st.h),nrz=-Math.sin(st.h);
+st.vx=nfx*vf+nrx*vl;st.vz=nfz*vf+nrz*vl;st.x+=st.vx*dt;st.z+=st.vz*dt;
+st.spin+=vf*dt/.38;st.vf=vf;
+car.position.set(st.x,0,st.z);car.rotation.y=st.h-Math.PI/2;
+car.rotation.z=-Math.max(-.04,Math.min(.04,vl*.01));
+wheels.forEach(w=>{w.spin.rotation.z=-st.spin;if(w.front)w.piv.rotation.y=st.steer*1.1});
+tl.emissiveIntensity=dn&&vf>0?4:(headOn?1.6:.5);
+spd.textContent=Math.round(Math.abs(vf)*3.6)}
+function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-last)/1000);last=t;blink(t);if(!garage)step(dt);else{car.position.set(st.x,0,st.z);car.rotation.y=st.h-Math.PI/2}
+const f=new T.Vector3(Math.sin(st.h),0,Math.cos(st.h)),p=car.position;
+let pos,look;
+if(garage){ga+=dt*.6;pos=p.clone().add(new T.Vector3(Math.cos(ga)*7.5,2.3,Math.sin(ga)*7.5));look=p.clone().add(new T.Vector3(0,.7,0))}else if(cam==0){pos=p.clone().addScaledVector(f,-9).add(new T.Vector3(0,3.6,0));look=p.clone().addScaledVector(f,6).add(new T.Vector3(0,1,0))}
+else if(cam==1){pos=p.clone().addScaledVector(f,-5.5).add(new T.Vector3(0,2.1,0));look=p.clone().addScaledVector(f,12).add(new T.Vector3(0,1,0))}
+else{pos=p.clone().add(new T.Vector3(7,2.2,6));look=p.clone().add(new T.Vector3(0,.8,0))}
+C.position.lerp(pos,(cam==1||garage)?1:Math.min(1,5*dt));C.lookAt(look);C.fov=60+Math.abs(st.vf||0)*.12;C.updateProjectionMatrix();
+sun.position.set(p.x+40,p.y+70,p.z+25);sun.target.position.copy(p);R.render(S,C)}
+addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()});
+requestAnimationFrame(loop);
+</script></body></html>
